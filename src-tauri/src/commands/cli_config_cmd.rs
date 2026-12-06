@@ -11,9 +11,21 @@ use std::process::Command;
 use tauri::command;
 use toml_edit::{value, DocumentMut};
 
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
 /// 检查 CLI 是否已安装（用 `<cmd> --version` 探测）
 fn cli_installed(cmd: &str) -> bool {
-    Command::new(cmd)
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new(cmd);
+        command.creation_flags(0x0800_0000);
+        command
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut command = Command::new(cmd);
+
+    command
         .arg("--version")
         .output()
         .map(|r| r.status.success())

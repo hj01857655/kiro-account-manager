@@ -77,12 +77,19 @@ fn extract_windows_http_proxy(enabled: bool, proxy_server: &str) -> Option<Strin
 }
 
 #[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(target_os = "windows")]
 fn detect_tun_mode() -> (bool, Option<String>) {
     use std::process::Command;
 
     // 方法1：使用 Get-NetAdapter 检测 TUN 类型网卡（更可靠）
     let output = Command::new("powershell")
-        .args(["-Command", "Get-NetAdapter | Where-Object {$_.InterfaceDescription -like '*TAP*' -or $_.InterfaceDescription -like '*TUN*' -or $_.InterfaceDescription -like '*WireGuard*' -or $_.InterfaceDescription -like '*Wintun*'} | Where-Object {$_.Status -eq 'Up'} | Select-Object -ExpandProperty Name"])
+        .args(["-NoProfile", "-Command", "Get-NetAdapter | Where-Object {$_.InterfaceDescription -like '*TAP*' -or $_.InterfaceDescription -like '*TUN*' -or $_.InterfaceDescription -like '*WireGuard*' -or $_.InterfaceDescription -like '*Wintun*'} | Where-Object {$_.Status -eq 'Up'} | Select-Object -ExpandProperty Name"])
+        .creation_flags(CREATE_NO_WINDOW)
         .output();
 
     if let Ok(output) = output {
@@ -98,6 +105,7 @@ fn detect_tun_mode() -> (bool, Option<String>) {
     // 方法2：使用 netsh 检查已连接的非物理网卡
     let output = Command::new("netsh")
         .args(["interface", "show", "interface"])
+        .creation_flags(CREATE_NO_WINDOW)
         .output();
 
     if let Ok(output) = output {

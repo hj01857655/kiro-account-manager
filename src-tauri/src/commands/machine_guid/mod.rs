@@ -77,6 +77,7 @@ pub fn generate_machine_guid() -> String {
 pub async fn restart_as_admin(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         use std::process::Command;
 
         let exe_path = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {e}"))?;
@@ -105,6 +106,7 @@ pub async fn restart_as_admin(app: tauri::AppHandle) -> Result<(), String> {
                     data_dir_arg.replace('\'', "''")
                 ),
             ])
+            .creation_flags(0x0800_0000)
             .output()
             .map_err(|e| format!("启动管理员进程失败: {e}"))?;
 

@@ -6,7 +6,11 @@ use reqwest::{Client, ClientBuilder, Proxy};
 use serde_json::Value;
 #[cfg(not(target_os = "windows"))]
 use std::process::Command;
-use std::{path::PathBuf, sync::LazyLock, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
 
 const KIRO_APP_VERSION_FALLBACK: &str = "0.0.0";
 const KIRO_NODE_VERSION_FALLBACK: &str = "22.22.0";
@@ -411,6 +415,7 @@ fn get_proxy_from_env() -> Option<String> {
 /// 区分「探测成功但没有代理」与「探测失败」：两者对调用方都是 `None`（不出站时不套代理），
 /// 但对用户是两件事——后者是环境故障（注册表读不到、networksetup 不可用），
 /// 得用 warn 报出来，否则用户配了系统代理却直连，日志里什么都看不到。
+#[derive(Clone)]
 enum SystemProxyOutcome {
     /// 探测成功，且系统代理已启用。
     Configured(String),
@@ -430,7 +435,19 @@ enum SystemProxyOutcome {
 /// `ProxyEnable` 为 0，这里返回 `NotConfigured`——TUN 在内核路由层接管流量，
 /// 应用层看不到也不需要看到。
 fn get_proxy_from_system() -> SystemProxyOutcome {
-    match crate::commands::proxy_cmd::detect_system_proxy_inner() {
+    const CACHE_TTL: Duration = Duration::from_secs(30);
+    static CACHE: LazyLock<Mutex<Option<(Instant, SystemProxyOutcome)>>> =
+        LazyLock::new(|| Mutex::new(None));
+
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((created_at, outcome)) = cache.as_ref() {
+            if created_at.elapsed() < CACHE_TTL {
+                return outcome.clone();
+            }
+        }
+    }
+
+    let outcome = match crate::commands::proxy_cmd::detect_system_proxy_inner() {
         Ok(info) => match info.http_proxy {
             Some(proxy) => SystemProxyOutcome::Configured(proxy),
             None => {
@@ -447,7 +464,11 @@ fn get_proxy_from_system() -> SystemProxyOutcome {
             }
         },
         Err(e) => SystemProxyOutcome::ProbeFailed(e),
+    };
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((Instant::now(), outcome.clone()));
     }
+    outcome
 }
 
 fn resolve_app_proxy_url() -> Option<String> {
